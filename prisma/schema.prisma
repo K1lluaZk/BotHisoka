@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VoiceSessionStatus {
+  active
+  paused
+  closed
+}
+
+enum TransactionType {
+  earn
+  spend
+  admin_grant
+  admin_deduct
+  refund
+  transfer_out
+  transfer_in
+}
+
+enum FulfillmentType {
+  role
+  temp_role
+  boost
+  cosmetic_title
+}
+
+model GuildConfig {
+  guildId              String   @id
+  economyEnabled       Boolean  @default(false)
+  coinsPerMinute       Int      @default(1)
+  tickIntervalSeconds  Int      @default(60)
+  dailyEarnCap         Int      @default(500)
+  minHumansInChannel   Int      @default(1)
+  soloChannelMultiplier Float   @default(0.5)
+  pauseOnMuteDeafen    Boolean  @default(true)
+  afkChannelId         String?
+  excludedChannelIds   Json     @default("[]")
+  excludedCategoryIds  Json     @default("[]")
+  roleBonuses          Json     @default("{}")
+  adminRoleId          String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model User {
+  id            String   @id @default(cuid())
+  discordUserId String   @unique
+  createdAt     DateTime @default(now())
+
+  wallets       Wallet[]
+  voiceSessions VoiceSession[]
+  transactions  Transaction[]
+  purchases     Purchase[]
+  userStats     UserStats[]
+  userBoosts    UserBoost[]
+  userCosmetics UserCosmetic[]
+  tempRoles     ActiveTempRole[]
+}
+
+model Wallet {
+  id          String   @id @default(cuid())
+  userId      String
+  guildId     String
+  balance     BigInt   @default(0)
+  totalEarned BigInt   @default(0)
+  totalSpent  BigInt   @default(0)
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, guildId])
+  @@index([guildId, balance(sort: Desc)])
+}
+
+model VoiceSession {
+  id            String             @id @default(cuid())
+  userId        String
+  guildId       String
+  channelId     String
+  status        VoiceSessionStatus @default(active)
+  startedAt     DateTime           @default(now())
+  lastAccruedAt DateTime           @default(now())
+  endedAt       DateTime?
+  secondsEarned Int                @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, status, lastAccruedAt])
+  @@index([userId, guildId, status])
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  userId      String
+  guildId     String
+  type        TransactionType
+  amount      BigInt
+  referenceId String?
+  description String?
+  createdAt   DateTime        @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, guildId, createdAt(sort: Desc)])
+  @@index([guildId, createdAt(sort: Desc)])
+}
+
+model StoreItem {
+  id               String          @id @default(cuid())
+  guildId          String
+  name             String
+  description      String          @default("")
+  price            BigInt
+  fulfillmentType  FulfillmentType
+  fulfillmentData  Json            @default("{}")
+  stock            Int             @default(-1)
+  maxPerUser       Int             @default(-1)
+  cooldownMinutes  Int             @default(0)
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  purchases Purchase[]
+
+  @@index([guildId, isActive])
+  @@unique([guildId, name])
+}
+
+model Purchase {
+  id          String   @id @default(cuid())
+  userId      String
+  guildId     String
+  storeItemId String
+  pricePaid   BigInt
+  purchasedAt DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storeItem StoreItem @relation(fields: [storeItemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, guildId, purchasedAt(sort: Desc)])
+  @@index([userId, storeItemId])
+}
+
+model UserStats {
+  id                 String   @id @default(cuid())
+  userId             String
+  guildId            String
+  totalVoiceSeconds  Int      @default(0)
+  dailyVoiceSeconds  Int      @default(0)
+  dailyEarned        BigInt   @default(0)
+  weeklyEarned       BigInt   @default(0)
+  statsDate          DateTime @default(now()) @db.Date
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, guildId])
+  @@index([guildId, totalVoiceSeconds(sort: Desc)])
+  @@index([guildId, dailyEarned(sort: Desc)])
+}
+
+model UserBoost {
+  id               String   @id @default(cuid())
+  userId           String
+  guildId          String
+  boostMultiplier  Float
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, guildId, expiresAt])
+}
+
+model UserCosmetic {
+  id        String   @id @default(cuid())
+  userId    String
+  guildId   String
+  title     String?
+  badge     String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, guildId])
+}
+
+model ActiveTempRole {
+  id        String   @id @default(cuid())
+  userId    String
+  guildId   String
+  roleId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId, guildId])
+}
